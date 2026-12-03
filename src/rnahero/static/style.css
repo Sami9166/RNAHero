@@ -1,0 +1,225 @@
+:root {
+  --paper: #e7eae4;
+  --surface: #f6f8f4;
+  --ink: #17272c;
+  --ink-soft: #4a5a5f;
+  --rule: #c3cbc2;
+  --case: #1c5f70;
+  --control: #a9761b;
+  --weak: #8c3f58;
+  --weak-soft: #a06f80;
+  --sans: "IBM Plex Sans KR", Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 0 20px 96px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 15px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+main { width: min(940px, 100%); margin: 0 auto; }
+
+:focus-visible { outline: 2px solid var(--case); outline-offset: 3px; }
+
+/* ---- run header ---------------------------------------------------- */
+
+.run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+  padding: 44px 0 18px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.run h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.run .disease { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+.run .meta { margin-left: auto; font: 400 12.5px/1.5 var(--mono); color: var(--ink-soft); }
+
+/* ---- lead statement ------------------------------------------------ */
+
+.lead { padding: 30px 0 34px; max-width: 62ch; }
+.lead p { margin: 0; font-size: 20px; line-height: 1.45; letter-spacing: -0.012em; }
+.lead .thresholds { margin-top: 14px; font: 400 12.5px/1.9 var(--mono); color: var(--ink-soft); }
+.lead .thresholds b { font-weight: 500; color: var(--ink); }
+
+.lead .caveat {
+  margin-top: 18px;
+  padding-left: 14px;
+  border-left: 2px solid var(--weak);
+  font-size: 14px;
+  color: var(--weak);
+  max-width: 54ch;
+}
+
+/* ---- sections ------------------------------------------------------ */
+
+section { padding-top: 40px; }
+section > h2 { margin: 0 0 16px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+section > .note { margin: 14px 0 0; font-size: 13.5px; color: var(--ink-soft); max-width: 58ch; }
+
+/* ---- cohorts ------------------------------------------------------- */
+
+.cohort {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr 7rem;
+  align-items: center;
+  gap: 0 16px;
+  padding: 11px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.cohort:last-of-type { border-bottom: 1px solid var(--rule); }
+.cohort.held { border-top: 1px solid var(--weak); }
+.cohort .id { font: 500 13.5px/1.4 var(--mono); }
+.cohort .role { display: block; font: 400 12px/1.5 var(--sans); color: var(--ink-soft); }
+.cohort.held .role { color: var(--weak); }
+.cohort .counts { font: 400 13px/1.4 var(--mono); text-align: right; color: var(--ink-soft); }
+.cohort .counts b { font-weight: 500; color: var(--ink); }
+
+.cohort .title {
+  grid-column: 2 / -1;
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.bar { display: flex; height: 13px; background: var(--surface); }
+.bar span { display: block; }
+.bar .c { background: var(--case); }
+/* Teal and ochre differ in hue, not in lightness; the hairline keeps the split readable either way. */
+.bar .n { background: var(--control); box-shadow: inset 1px 0 0 var(--paper); }
+.cohort.held .bar .c { background: var(--weak); }
+.cohort.held .bar .n { background: var(--weak-soft); }
+
+.legend { display: flex; gap: 18px; margin-bottom: 10px; font-size: 12.5px; color: var(--ink-soft); }
+.legend i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; }
+.legend .c { background: var(--case); }
+.legend .n { background: var(--control); }
+
+/* ---- markers: the 0.80 threshold rule runs through every row ------- */
+
+.marker {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr 4rem;
+  align-items: center;
+  gap: 0 16px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.marker:last-of-type { border-bottom: 1px solid var(--rule); }
+.marker .gene { font: 500 14px/1.4 var(--mono); }
+.marker .from { display: block; font: 400 12px/1.5 var(--sans); color: var(--ink-soft); }
+.marker .min { font: 500 14px/1.4 var(--mono); text-align: right; }
+
+.track {
+  position: relative;
+  height: 26px;
+  background:
+    linear-gradient(var(--rule), var(--rule)) 0 50% / 100% 1px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 60% 0 / 1px 100% no-repeat;
+}
+
+.track .dot {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: var(--case);
+}
+
+.track .dot.ext { background: var(--paper); border: 2px solid var(--weak); }
+
+.axis {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr 4rem;
+  gap: 0 16px;
+  font: 400 12px/1.5 var(--mono);
+  color: var(--ink-soft);
+}
+
+.axis .scale { position: relative; height: 1.5em; }
+.axis .scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.axis .scale span.start { transform: none; }
+.axis .scale span.end { transform: translateX(-100%); }
+.axis .head { text-align: right; }
+
+/* ---- figures ------------------------------------------------------- */
+
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.pair.single { grid-template-columns: minmax(0, 36rem); }
+.pair figure { margin: 0; }
+.pair img { display: block; width: 100%; background: var(--surface); border: 1px solid var(--rule); }
+.pair figcaption { margin-top: 7px; font: 400 12.5px/1.5 var(--mono); color: var(--ink-soft); }
+.pair figcaption b { font-weight: 500; color: var(--ink); }
+.pair .held figcaption b { color: var(--weak); }
+
+/* ---- critic -------------------------------------------------------- */
+
+.critic { border-left: 2px solid var(--weak); padding-left: 16px; max-width: 58ch; }
+.critic.pass { border-left-color: var(--case); }
+.critic .verdict { font-weight: 600; }
+.critic p { margin: 6px 0 0; }
+
+/* ---- report -------------------------------------------------------- */
+
+.report { max-width: 72ch; }
+.report h1 { font-size: 19px; margin: 0 0 6px; letter-spacing: -0.015em; }
+.report h2 { font-size: 15px; margin: 26px 0 8px; }
+.report p, .report li { font-size: 14.5px; }
+.report ul, .report ol { padding-left: 1.2em; }
+.report code { font: 400 12.5px var(--mono); color: var(--ink-soft); word-break: break-all; }
+.report table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
+
+.report th, .report td {
+  padding: 7px 10px 7px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+}
+
+.report th { font-weight: 600; border-bottom-color: var(--ink); }
+.report td { font-family: var(--mono); font-size: 12.5px; }
+.report td:first-child { font-family: var(--sans); font-size: 13px; }
+
+/* ---- files --------------------------------------------------------- */
+
+.files a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+  color: inherit;
+  text-decoration: none;
+}
+
+.files a:last-child { border-bottom: 1px solid var(--rule); }
+.files a:hover .name, .files a:focus-visible .name { text-decoration: underline; }
+.files .name { font: 400 13.5px/1.4 var(--mono); }
+.files .size { font: 400 12.5px/1.4 var(--mono); color: var(--ink-soft); }
+
+/* ---- empty and error ----------------------------------------------- */
+
+.empty { padding: 72px 0; max-width: 52ch; }
+.empty h1 { font-size: 20px; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.015em; }
+.empty p { margin: 0 0 14px; color: var(--ink-soft); }
+.empty code { font: 400 13px var(--mono); background: var(--surface); padding: 2px 5px; }
+
+@media (max-width: 680px) {
+  .cohort, .marker, .axis { grid-template-columns: 1fr 5.5rem; }
+  .cohort .bar, .marker .track, .axis .scale { grid-column: 1 / -1; order: 3; }
+  .cohort .title { grid-column: 1 / -1; order: 4; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .run .meta { margin-left: 0; width: 100%; }
+}

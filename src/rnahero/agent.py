@@ -12,7 +12,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
 INSTRUCTION = """You are RNAHero's study-selection orchestrator.
@@ -55,7 +55,7 @@ def _local_mcp_tools():
     from mcp import StdioServerParameters
 
     return [McpToolset(connection_params=StdioConnectionParams(server_params=StdioServerParameters(
-        command=sys.executable, args=["-m", "ncbi_mcp"], cwd=str(Path(__file__).parent.parent)
+        command=sys.executable, args=["-m", "rnahero.geo_server"], cwd=str(Path(__file__).resolve().parents[2])
     )))]
 
 

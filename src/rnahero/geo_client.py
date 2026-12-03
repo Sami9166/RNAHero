@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 _CLOSE_TIMEOUT_SECONDS = 5
 _START_TIMEOUT_SECONDS = 60
 
@@ -29,7 +29,7 @@ async def _serve(ready: Future, stopped: Future) -> None:
 
     global _stop
     try:
-        parameters = StdioServerParameters(command=sys.executable, args=["-m", "ncbi_mcp"], cwd=str(PROJECT_ROOT))
+        parameters = StdioServerParameters(command=sys.executable, args=["-m", "rnahero.geo_server"], cwd=str(PROJECT_ROOT))
         async with stdio_client(parameters) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
@@ -65,15 +65,19 @@ def _ensure() -> tuple[asyncio.AbstractEventLoop, Any]:
 def call_tool(name: str, **arguments: Any) -> Any:
     """Call one tool on the local MCP server and return its decoded JSON payload."""
     loop, session = _ensure()
-    result = asyncio.run_coroutine_threadsafe(session.call_tool(name, arguments), loop).result()
+    return _decode(name, asyncio.run_coroutine_threadsafe(session.call_tool(name, arguments), loop).result())
+
+
+def _decode(name: str, result: Any) -> Any:
     text = "".join(item.text for item in result.content if getattr(item, "text", None))
     if result.isError:
         raise RuntimeError(f"MCP tool {name} failed: {text or result}")
-    if text:
-        return json.loads(text)
-    # An empty list or dict arrives only as structured output, which FastMCP wraps for non-objects.
-    structured = getattr(result, "structuredContent", None) or {}
-    return structured.get("result", structured)
+    # FastMCP sends each list item as its own text part, so joined text is not valid JSON;
+    # structured output holds the whole value, wrapped as {"result": ...} for non-objects.
+    structured = getattr(result, "structuredContent", None)
+    if isinstance(structured, dict):
+        return structured.get("result", structured)
+    return json.loads(text) if text else {}
 
 
 def close(stopped: Future | None = None) -> None:

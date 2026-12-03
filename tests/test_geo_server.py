@@ -2,7 +2,7 @@ import gzip
 import unittest
 from unittest.mock import patch
 
-from ncbi_mcp import (
+from rnahero.geo_server import (
     geo_series_root,
     geo_soft_http_url,
     geo_supplement_http_url,
@@ -16,7 +16,7 @@ from ncbi_mcp import (
 
 
 class NcbiMcpTests(unittest.TestCase):
-    @patch("ncbi_mcp.request_bytes", return_value=gzip.compress(b"^SERIES = GSE1\n"))
+    @patch("rnahero.geo_server.request_bytes", return_value=gzip.compress(b"^SERIES = GSE1\n"))
     def test_family_soft_is_cached_within_one_run(self, request) -> None:
         read_family_soft.cache_clear()
         self.assertEqual(read_family_soft("GSE1"), "^SERIES = GSE1\n")

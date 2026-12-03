@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RNAHero</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+  <div class="empty">
+    <h1>결과를 읽는 중입니다.</h1>
+  </div>
+</main>
+
+<template id="tpl-run">
+  <header class="run">
+    <h1>RNAHero</h1>
+    <span class="disease"></span>
+    <span class="meta"></span>
+  </header>
+</template>
+
+<template id="tpl-lead">
+  <div class="lead">
+    <p></p>
+    <div class="thresholds"></div>
+  </div>
+</template>
+
+<template id="tpl-cohorts">
+  <section data-show="cohorts">
+    <h2>코호트</h2>
+    <div class="legend">
+      <span><i class="c"></i>환자군</span>
+      <span><i class="n"></i>대조군</span>
+    </div>
+    <div class="rows"></div>
+    <p class="note"></p>
+  </section>
+</template>
+
+<template id="tpl-markers">
+  <section data-show="markers">
+    <h2>상위 마커</h2>
+    <div class="axis">
+      <span class="head">유전자</span>
+      <span class="scale"><span class="start">0.5</span><span style="left:60%">0.80 기준</span><span class="end">1.0</span></span>
+      <span class="head">최저 AUC</span>
+    </div>
+    <div class="rows"></div>
+    <p class="note"></p>
+  </section>
+</template>
+
+<template id="tpl-figures">
+  <section>
+    <h2></h2>
+    <div class="pair"></div>
+    <p class="note"></p>
+  </section>
+</template>
+
+<template id="tpl-critic">
+  <section data-show="critic">
+    <h2>검증 점검</h2>
+    <div class="critic">
+      <span class="verdict"></span>
+      <p></p>
+    </div>
+  </section>
+</template>
+
+<template id="tpl-report">
+  <section data-show="report">
+    <h2>보고서</h2>
+    <div class="report"></div>
+  </section>
+</template>
+
+<template id="tpl-files">
+  <section data-show="files">
+    <h2>데이터 파일</h2>
+    <div class="files"></div>
+  </section>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>

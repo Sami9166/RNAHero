@@ -1,7 +1,7 @@
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-import mcp_client
+from rnahero import geo_client
 
 
 PIPELINE_TOOLS = {
@@ -20,12 +20,12 @@ class McpClientTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        mcp_client.close()
+        geo_client.close()
 
     def test_server_exposes_every_tool_the_pipeline_calls(self) -> None:
         import asyncio
 
-        loop, session = mcp_client._ensure()
+        loop, session = geo_client._ensure()
         tools = asyncio.run_coroutine_threadsafe(session.list_tools(), loop).result(TOOL_TIMEOUT_SECONDS)
         self.assertLessEqual(PIPELINE_TOOLS, {tool.name for tool in tools.tools})
 
@@ -33,11 +33,20 @@ class McpClientTests(unittest.TestCase):
         # A lazy heavy import inside a tool used to deadlock the stdio loop, so this must return fast.
         with ThreadPoolExecutor(max_workers=1) as executor:
             call = executor.submit(
-                mcp_client.call_tool, "create_pca_heatmap", output_dir="/outside", cohort_id="GSE1", gene_ids=["A", "B"]
+                geo_client.call_tool, "create_pca_heatmap", output_dir="/outside", cohort_id="GSE1", gene_ids=["A", "B"]
             )
             with self.assertRaises(RuntimeError) as raised:
                 call.result(TOOL_TIMEOUT_SECONDS)
         self.assertIn("create_pca_heatmap", str(raised.exception))
+
+    def test_multi_item_list_result_decodes_from_structured_output(self) -> None:
+        from types import SimpleNamespace
+
+        parts = [SimpleNamespace(text='{"gse_id": "GSE1"}'), SimpleNamespace(text='{"gse_id": "GSE2"}')]
+        listed = SimpleNamespace(content=parts, isError=False, structuredContent={"result": [{"gse_id": "GSE1"}, {"gse_id": "GSE2"}]})
+        self.assertEqual(geo_client._decode("search_bulk_rnaseq", listed), [{"gse_id": "GSE1"}, {"gse_id": "GSE2"}])
+        legacy = SimpleNamespace(content=[parts[0]], isError=False, structuredContent=None)
+        self.assertEqual(geo_client._decode("get_geo_sample_metadata", legacy), {"gse_id": "GSE1"})
 
 
 if __name__ == "__main__":

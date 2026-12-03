@@ -413,22 +413,22 @@ def download_raw_count_matrix(gse_id: str, filename: str, output_dir: str | None
 @mcp.tool()
 def create_pca_heatmap(output_dir: str, cohort_id: str, gene_ids: list[str]) -> dict[str, Any]:
     """Create PCA and heatmap PNGs for selected genes from a completed local RNAHero run."""
-    import summarizer
+    from rnahero import analysis
 
-    return summarizer.create_pca_heatmap(Path(output_dir), cohort_id, gene_ids)
+    return analysis.create_pca_heatmap(Path(output_dir), cohort_id, gene_ids)
 
 
 @mcp.tool()
 def create_go_enrichment(output_dir: str, cohort_id: str, fdr: float) -> dict[str, Any]:
     """Create the GO enrichment table and dot plot for one cohort of a completed local run."""
-    import summarizer
+    from rnahero import analysis
 
-    return summarizer.create_go_enrichment(Path(output_dir), cohort_id, fdr)
+    return analysis.create_go_enrichment(Path(output_dir), cohort_id, fdr)
 
 
 def main() -> None:
     # Importing the R/validation stack inside a tool call deadlocks the stdio loop; do it up front.
-    import summarizer  # noqa: F401
+    from rnahero import analysis  # noqa: F401
 
     mcp.run()
 

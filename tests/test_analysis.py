@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from workflow import Cohort, _candidate_ranking, _edger_complete, _ensembl_for_symbols, _validation_gene, run_edger, run_pipeline, score_gene
+from rnahero.analysis import Cohort, _candidate_ranking, _edger_complete, _ensembl_for_symbols, _go_gene_sets, _top_five, _validation_gene, run_edger, run_pipeline, score_gene
+
 
 
 class WorkflowTests(unittest.TestCase):
@@ -44,13 +45,13 @@ class WorkflowTests(unittest.TestCase):
             cache = root / ".rnahero" / "ensembl_gene_id_cache.json"
             cache.parent.mkdir()
             cache.write_text('{"symbol_to_ensembl":{"A1BG":"ENSG00000121410"},"ensembl_to_symbol":{}}', encoding="utf-8")
-            with patch("workflow.Path.cwd", return_value=root), patch("workflow.urlopen") as request:
+            with patch("rnahero.analysis.Path.cwd", return_value=root), patch("rnahero.analysis.urlopen") as request:
                 self.assertEqual(_ensembl_for_symbols(["A1BG"]), {"A1BG": "ENSG00000121410"})
             request.assert_not_called()
 
     def test_ensembl_timeout_keeps_directly_matched_analysis_running(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            with patch("workflow.Path.cwd", return_value=Path(temporary)), patch("workflow.urlopen", side_effect=TimeoutError):
+            with patch("rnahero.analysis.Path.cwd", return_value=Path(temporary)), patch("rnahero.analysis.urlopen", side_effect=TimeoutError):
                 self.assertEqual(_ensembl_for_symbols(["NOT_IN_CACHE"]), {})
 
     def test_edger_complete_requires_both_result_files(self) -> None:
@@ -69,11 +70,11 @@ class WorkflowTests(unittest.TestCase):
         ranking = _candidate_ranking(grouped, 0.8, 0.7, 0.7)
         self.assertEqual((ranking[0]["rank"], ranking[0]["min_auc"], ranking[0]["passed"]), (1, 0.8, True))
 
-    @patch("workflow._groups", return_value={})
-    @patch("workflow._logcpm", return_value={})
-    @patch("workflow._candidates", return_value=[])
-    @patch("workflow._edger_complete", return_value=True)
-    @patch("workflow.run_edger")
+    @patch("rnahero.analysis._groups", return_value={})
+    @patch("rnahero.analysis._logcpm", return_value={})
+    @patch("rnahero.analysis._candidates", return_value=[])
+    @patch("rnahero.analysis._edger_complete", return_value=True)
+    @patch("rnahero.analysis.run_edger")
     def test_development_phase_does_not_read_external_cohort(self, run, complete, candidates, logcpm, groups) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -95,6 +96,41 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(report["external_validation"], [])
         self.assertEqual(logcpm.call_count, 3)
         run.assert_not_called()
+
+
+class SummarizerTests(unittest.TestCase):
+    def test_go_gene_sets_use_fdr_and_direction(self) -> None:
+        rows = [
+            {"gene_id": "UP", "logFC": "1.2", "FDR": "0.01"},
+            {"gene_id": "DOWN", "logFC": "-1.2", "FDR": "0.01"},
+            {"gene_id": "NOT_FDR", "logFC": "2", "FDR": "0.2"},
+        ]
+        self.assertEqual(_go_gene_sets(rows, 0.05), {"up": ["UP"], "down": ["DOWN"]})
+
+    def test_top_five_uses_internal_fdr_significant_logfc_from_one_cohort(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            analysis = root / "analysis"
+            for cohort, rows in {
+                "dev1": [["A", "2.0", "0.01"], ["B", "-4.0", "0.01"]],
+                "dev2": [["C", "10.0", "0.2"]],
+            }.items():
+                path = analysis / "cohorts" / cohort / "edgeR"
+                path.mkdir(parents=True)
+                with (path / "edger_results.csv").open("w", newline="", encoding="utf-8") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow(["gene_id", "logFC", "FDR"])
+                    writer.writerows(rows)
+            report = {"fdr": 0.05, "candidate_ranking": [
+                {"gene_id": "A", "discovery": "dev1", "passed": True},
+                {"gene_id": "B", "discovery": "dev1", "passed": True},
+                {"gene_id": "C", "discovery": "dev2", "passed": True},
+            ]}
+            (analysis / "validation").mkdir(parents=True)
+            (analysis / "validation" / "validation_report.json").write_text(json.dumps(report), encoding="utf-8")
+            cohort, genes, _ = _top_five(root)
+            self.assertEqual(cohort, "dev1")
+            self.assertEqual([gene["gene_id"] for gene in genes], ["B", "A"])
 
 
 if __name__ == "__main__":

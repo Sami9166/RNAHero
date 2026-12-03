@@ -20,10 +20,10 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from agent import run_critic, run_development_critic, run_summarizer_agent
-from mcp_client import call_tool
-from summarizer import run_summarizer
-from workflow import run_pipeline
+from rnahero.agent import run_critic, run_development_critic, run_summarizer_agent
+from rnahero.geo_client import call_tool
+from rnahero.analysis import run_pipeline, run_summarizer
+from rnahero.ontology import check_cohorts, cohort_ids, ground_assessments, ground_term, mapping_rate, swap_mismatched
 
 
 def find_bulk_rnaseq(disease: str, organism: str = "Homo sapiens", limit: int = 10) -> list[dict[str, Any]]:
@@ -194,6 +194,7 @@ def _cohort_summary(study: dict[str, Any], prepared: dict[str, Any]) -> dict[str
         "case_count": assessment["case_count"],
         "control_count": assessment["control_count"],
         "selection_reason": prepared.get("selection_reason", ""),
+        **cohort_ids(assessment),
     }
 
 
@@ -208,7 +209,7 @@ def clear_output(output_dir: Path) -> dict[str, str]:
     return {"stage": "cleared", "output": str(target)}
 
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
 def _retry_seconds(message: str) -> int | None:
@@ -284,12 +285,14 @@ def _select_cohorts(
             "title": study["title"],
             "sample_count": study["sample_count"],
             "cohort_assessment": study["cohort_assessment"],
+            "ontology": cohort_ids(study["cohort_assessment"]),
         }
         for study in studies
     ]
     answer, error = _ask_gemini(
         "You select research cohorts for a bulk RNA-seq biomarker workflow. "
         f"Disease: {disease}. Use only the supplied GEO metadata and its AI assessment. Select exactly three development cohorts and one external cohort only if every chosen study has bulk-like independent samples and comparable tissue/disease definition. "
+        "Each study's ontology field holds its UBERON tissue_id and MONDO disease_id; prefer studies whose IDs agree. "
         "Each study must have cohort_assessment.status=eligible. Do not assign sample groups or override the assessment. Return JSON only: {\"selected\":[{\"gse_id\":\"GSE...\",\"role\":\"development|external\",\"reason\":\"short evidence\"}],\"reason\":\"...\"}. "
         f"STUDIES={json.dumps(compact, ensure_ascii=False)}",
         ledger=ledger,
@@ -401,6 +404,8 @@ def _assessment_from_answer(study: dict[str, Any], answer: dict[str, Any] | None
             "excluded_by": [name for name, flagged in flags.items() if flagged],
             "evidence": grounded,
             "contradictions": item.get("contradictions", []),
+            "tissue_term": str(item.get("tissue_term") or ""),
+            "disease_term": str(item.get("disease_term") or ""),
         })
     case_count = sum(item["group"] == "case" for item in reviewed)
     control_count = sum(item["group"] == "control" for item in reviewed)
@@ -412,6 +417,12 @@ def _assessment_from_answer(study: dict[str, Any], answer: dict[str, Any] | None
         "samples": reviewed,
         "reason": (answer or {}).get("reason", "") if status != "eligible" else "",
     }
+
+
+ONTOLOGY_TERM_PROMPT = (
+    "Also return tissue_term: the sampled organ or tissue as a short standard English anatomy noun, or an empty string when GEO_FIELDS do not state it; "
+    "and disease_term: for case samples only, the sample's disease as a standard English disease name, otherwise an empty string. "
+)
 
 
 def _assess_cohort(
@@ -426,7 +437,8 @@ def _assess_cohort(
         f"Target disease: {disease}. STUDY_TITLE={study.get('title', '')}. STUDY_SUMMARY={study.get('summary', '')}. Use only this study context and the supplied GEO fields; do not use papers or outside knowledge. "
         "For each accession return group (case, control, or unknown), disease_match (true, false, or unknown), clinical_tissue (true, false, or unknown), cell_line (true, false, or unknown), treatment_experiment (true, false, or unknown), contradictions (array), and evidence (array of exact {field,value} pairs copied from GEO_FIELDS). "
         "A control may be normal or adjacent non-tumor tissue and need not name the target disease; mark disease_match false only for an explicitly different disease or model. Do not call case-versus-normal labels contradictory. A treatment contrast, cell line, non-target case, non-clinical material, or genuinely conflicting sample label must be marked explicitly. Unknown is allowed; never guess. "
-        "Return JSON only: {\"samples\":[{\"accession\":\"GSM...\",\"group\":\"case|control|unknown\",\"disease_match\":true,\"clinical_tissue\":true,\"cell_line\":false,\"treatment_experiment\":false,\"contradictions\":[],\"evidence\":[{\"field\":\"Sample_title\",\"value\":\"...\"}]}],\"reason\":\"...\"}. "
+        + ONTOLOGY_TERM_PROMPT
+        + "Return JSON only: {\"samples\":[{\"accession\":\"GSM...\",\"group\":\"case|control|unknown\",\"disease_match\":true,\"clinical_tissue\":true,\"cell_line\":false,\"treatment_experiment\":false,\"contradictions\":[],\"evidence\":[{\"field\":\"Sample_title\",\"value\":\"...\"}],\"tissue_term\":\"...\",\"disease_term\":\"...\"}],\"reason\":\"...\"}. "
         f"GEO_FIELDS={json.dumps(_ai_sample_metadata(study['sample_metadata']), ensure_ascii=False)}",
         ledger=ledger,
         phase="curator_single_study",
@@ -434,45 +446,7 @@ def _assess_cohort(
     )
     if error:
         return {"status": "assessment_failed", "reason": error, "samples": []}, error
-    metadata = {sample["accession"]: sample for sample in study["sample_metadata"]}
-    reviewed: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for item in (answer or {}).get("samples", []):
-        if not isinstance(item, dict):
-            continue
-        accession = str(item.get("accession", ""))
-        if accession not in metadata or accession in seen:
-            continue
-        seen.add(accession)
-        grounded = _grounded_evidence(metadata[accession], item.get("evidence", []))
-        group = str(item.get("group", "unknown"))
-        flags = {
-            "cell_line": item.get("cell_line") is True,
-            "treatment_experiment": item.get("treatment_experiment") is True,
-            "not_target_disease": group == "case" and item.get("disease_match") is False,
-            "not_clinical_tissue": item.get("clinical_tissue") is False,
-            "contradictory_metadata": bool(item.get("contradictions")),
-            "ungrounded_evidence": not grounded,
-        }
-        included = group in {"case", "control"} and not any(flags.values())
-        reviewed.append({
-            "accession": accession,
-            "group": group if included else "unknown",
-            "included": included,
-            "excluded_by": [name for name, flagged in flags.items() if flagged],
-            "evidence": grounded,
-            "contradictions": item.get("contradictions", []),
-        })
-    case_count = sum(item["group"] == "case" for item in reviewed)
-    control_count = sum(item["group"] == "control" for item in reviewed)
-    status = "eligible" if case_count >= 2 and control_count >= 2 else "insufficient_usable_groups"
-    return {
-        "status": status,
-        "case_count": case_count,
-        "control_count": control_count,
-        "samples": reviewed,
-        "reason": (answer or {}).get("reason", "") if status != "eligible" else "",
-    }, None
+    return _assessment_from_answer(study, answer), None
 
 
 def _assess_batch(
@@ -496,7 +470,8 @@ def _assess_batch(
             f"Target disease: {disease}. Use only the supplied study context and GEO fields; do not use papers or outside knowledge. "
             "Return only confidently usable case/control samples (never unknown); include at most 20 cases and 20 controls per study. For each returned sample include group, disease_match, clinical_tissue, cell_line, treatment_experiment, contradictions, and exact GEO field/value evidence. "
             "Controls may be normal or adjacent tissue and need not name the target disease. Mark disease_match false only for an explicitly different disease or model. "
-            "Return JSON only: {\"studies\":[{\"gse_id\":\"GSE...\",\"samples\":[{\"accession\":\"GSM...\",\"group\":\"case|control|unknown\",\"disease_match\":true,\"clinical_tissue\":true,\"cell_line\":false,\"treatment_experiment\":false,\"contradictions\":[],\"evidence\":[{\"field\":\"Sample_title\",\"value\":\"...\"}]}],\"reason\":\"...\"}]}. "
+            + ONTOLOGY_TERM_PROMPT
+            + "Return JSON only: {\"studies\":[{\"gse_id\":\"GSE...\",\"samples\":[{\"accession\":\"GSM...\",\"group\":\"case|control|unknown\",\"disease_match\":true,\"clinical_tissue\":true,\"cell_line\":false,\"treatment_experiment\":false,\"contradictions\":[],\"evidence\":[{\"field\":\"Sample_title\",\"value\":\"...\"}],\"tissue_term\":\"...\",\"disease_term\":\"...\"}],\"reason\":\"...\"}]}. "
             f"STUDIES={json.dumps(payload, ensure_ascii=False)}",
             ledger=ledger,
             phase="curator_batch",
@@ -821,7 +796,7 @@ def run_disease(
     disease: str,
     output_dir: Path = Path("output"),
     organism: str = "Homo sapiens",
-    limit: int = 10,
+    limit: int = 25,
     max_loop_rounds: int = 0,
 ) -> dict[str, Any]:
     """Collect, validate, analyse, and optionally retry a disease workflow.
@@ -852,7 +827,9 @@ def run_disease(
     candidate_limit = min(25, max(20, limit))
     ledger = ApiCallLedger(candidate_limit, max_loop_rounds, prompt_log=provenance / "prompts.jsonl")
     terms, term_error = _search_terms(disease, ledger=ledger)
-    manifest["search_terms"] = {"input": disease, "terms": terms or [disease], "reason": term_error}
+    target_disease = ground_term(terms[0] if terms else disease, "mondo")
+    target_disease_id = target_disease["id"]
+    manifest["search_terms"] = {"input": disease, "terms": terms or [disease], "reason": term_error, "ontology": target_disease}
     try:
         clinical_queries, studies = _clinical_candidates(
             " OR ".join(f'"{term}"' for term in terms) if terms else disease, organism, candidate_limit
@@ -881,6 +858,7 @@ def run_disease(
         _write_json(provenance / "run_manifest.json", manifest)
         return manifest
     assessed_studies = [{**study, "cohort_assessment": assessments[study["gse_id"]]} for study in studies_with_metadata]
+    ground_assessments(assessed_studies)
     _write_json(provenance / "curator_assessments.json", assessed_studies)
     manifest["stage"] = "selecting_cohorts"
     manifest["api_budget"] = ledger.snapshot()
@@ -903,6 +881,9 @@ def run_disease(
         if "ledger" not in str(type_error):
             raise
         selected, error = _select_cohorts(disease, eligible)
+    ontology_swaps: list[dict[str, str]] = []
+    if selected:
+        selected, ontology_swaps = swap_mismatched(selected, {study["gse_id"]: study for study in assessed_studies}, eligible, target_disease_id)
     if not selected:
         manifest.update({"stage": "needs_cohort_review", "reason": error})
         manifest["api_budget"] = ledger.snapshot()
@@ -932,6 +913,16 @@ def run_disease(
             manifest.update({"stage": "needs_sample_review", "reason": "fewer than four cohorts could be prepared", "rejected": rejected, "prepared": prepared})
             break
         cohorts = _persist_cohort_selection(output_dir, provenance, prepared, by_id)
+        # Recheck the cohorts actually prepared: download fallbacks may differ from the selection.
+        ontology_check = {
+            "target_disease": target_disease,
+            "cohorts": [{key: cohort[key] for key in ("gse_id", "role", "tissue_id", "disease_id")} for cohort in cohorts],
+            **check_cohorts(cohorts, target_disease_id),
+            "mapping_rate": mapping_rate(current_assessed),
+            "swapped": list(ontology_swaps),
+        }
+        _write_json(provenance / "ontology_check.json", ontology_check)
+        manifest["ontology_check"] = ontology_check
         config = _analysis_config(analysis_dir, prepared, max_loop_rounds=max_loop_rounds)
         _write_json(provenance / "analysis_config.json", config)
         manifest.update({"stage": "analysing", "cohorts": cohorts, "rejected_count": len(rejected), "active_loop_round": round_index, "analysis_config": config})
@@ -958,6 +949,7 @@ def run_disease(
             "round": round_index,
             "reason_codes": reason_codes,
             "development_critics": critic_reports,
+            "ontology_check": ontology_check,
             "action": "retry" if set(reason_codes) & RETRYABLE_REASON_CODES and round_index < max_loop_rounds else "stop",
         }
         manifest.setdefault("loops", []).append(loop_record)
@@ -1004,6 +996,7 @@ def run_disease(
         current_assessed = list(updated_by_id.values())
         current_eligible = [study for study in current_assessed if study["cohort_assessment"]["status"] == "eligible"]
         assessed_replacements = [updated_by_id[study["gse_id"]] for study in replacement_batch]
+        ground_assessments(assessed_replacements)
         _write_json(provenance / f"loop_{round_index + 1}_curator_assessments.json", assessed_replacements)
         _write_json(provenance / "curator_assessments.json", current_assessed)
         replacement_ids = {study["gse_id"] for study in replacement_batch}
@@ -1034,7 +1027,8 @@ def run_disease(
                     manifest.update({"stage": "complete", "stop_reason": "no_eligible_replacement"})
                     finalised = True
                 break
-        current_selected = next_selected
+        current_selected, swapped = swap_mismatched(next_selected, updated_by_id, current_eligible, target_disease_id)
+        ontology_swaps.extend(swapped)
         manifest["api_budget"] = ledger.snapshot()
         _write_json(provenance / "run_manifest.json", manifest)
 
